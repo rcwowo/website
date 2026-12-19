@@ -1,42 +1,53 @@
 ---
+import HeroNotch from '@/components/HeroNotch.astro'
 import Link from '@/components/Link.astro'
 import ProjectGrid from '@/components/ProjectGrid.astro'
 import OwoGrid from '@/components/widgets/OwoGrid'
 import RecentPosts from '@/components/widgets/RecentPosts'
 import Section from '@/components/Section.astro'
 import SocialIcons from '@/components/SocialIcons.astro'
-import { BLOG_URL, SITE, TAGLINES } from '@/consts'
+import { BLOG_URL, ROLES, SITE } from '@/consts'
 import Layout from '@/layouts/Layout.astro'
 ---
 
 <Layout title="Home" description={SITE.DESCRIPTION}>
   <!-- Hero -->
-  <section class="relative overflow-hidden">
-    <OwoGrid client:load />
-    <div
-      class="hero-veil pointer-events-none absolute inset-0 z-[1]"
-      aria-hidden="true"
-    ></div>
+  <section>
+    <div class="hero-wall relative overflow-hidden">
+      <OwoGrid client:load />
+      <HeroNotch label={SITE.TITLE} />
+    </div>
 
-    <div class="relative z-10 mx-auto flex min-h-[30rem] w-full max-w-[50rem] flex-col justify-end px-6 pt-24 pb-10 md:min-h-[32rem] md:pt-28 md:pb-10">
-      <div class="hero-copy flex flex-col items-start text-left">
-        <h1 class="hero-title font-display text-5xl font-extrabold tracking-tight md:text-7xl">
-          {SITE.TITLE}
-        </h1>
-        <p
-          id="tagline"
-          class="hero-tagline max-w-lg min-h-[1.75rem] text-lg text-muted-foreground leading-relaxed"
-        ></p>
-        <div class="hero-roles flex items-center gap-3 text-sm text-muted-foreground/70">
-          <span>video editor</span>
-          <span class="h-1 w-1 rounded-full bg-accent/40"></span>
-          <span>web developer</span>
-          <span class="h-1 w-1 rounded-full bg-accent/40"></span>
-          <span>he/him</span>
-        </div>
-        <div class="hero-socials pt-4">
-          <SocialIcons />
-        </div>
+    <div class="flex flex-col items-center gap-2 px-6 pt-4 pb-2">
+      <div class="hero-roles grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm text-muted-foreground sm:text-base">
+        {ROLES.map(({ label, items }, i) => (
+          <div
+            class:list={[
+              'flex items-center gap-3',
+              i === 0
+                ? 'justify-end'
+                : 'order-last flex-row-reverse justify-end',
+            ]}
+          >
+            <button
+              type="button"
+              data-role={i}
+              aria-pressed="false"
+              aria-describedby={`role-${i}`}
+              class="cursor-help rounded-sm py-2 underline decoration-muted-foreground/40 decoration-dotted underline-offset-[5px] transition-colors duration-200 hover:text-foreground hover:decoration-accent focus-visible:text-foreground aria-pressed:text-foreground aria-pressed:decoration-accent"
+            >
+              {label}
+            </button>
+            <span id={`role-${i}`} class="sr-only">
+              {items.map(({ name }) => name).join(', ')}
+            </span>
+            <span class="size-1 rounded-full bg-accent/50" aria-hidden="true" />
+          </div>
+        ))}
+        <span>he/him</span>
+      </div>
+      <div class="hero-socials">
+        <SocialIcons />
       </div>
     </div>
   </section>
@@ -67,82 +78,11 @@ import Layout from '@/layouts/Layout.astro'
   </Section>
 </Layout>
 
-<script is:inline define:vars={{ TAGLINES }}>
-  document.addEventListener('astro:page-load', () => {
-    const el = document.getElementById('tagline')
-    if (!el) return
-
-    el.textContent = TAGLINES[Math.floor(Math.random() * TAGLINES.length)]
-
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      el.classList.add('tagline-visible')
-      return
-    }
-
-    requestAnimationFrame(() => {
-      el.classList.add('tagline-visible')
-    })
-  })
-</script>
-
 <style>
-  .hero-veil {
-    background: linear-gradient(
-      to bottom,
-      transparent 0%,
-      transparent 32%,
-      hsl(250 15% 4% / 0.4) 52%,
-      hsl(250 15% 4% / 0.82) 74%,
-      hsl(250 15% 4%) 100%
-    );
+  .hero-wall {
+    height: clamp(14rem, 71.2vw, 27.8125rem);
   }
 
-  .hero-copy {
-    position: relative;
-  }
-
-  .hero-copy::before {
-    content: '';
-    position: absolute;
-    inset: -2rem -2.5rem -1.5rem -1.25rem;
-    background: radial-gradient(
-      ellipse 90% 85% at 12% 70%,
-      hsl(250 15% 4% / 0.58) 0%,
-      hsl(250 15% 4% / 0.2) 48%,
-      transparent 74%
-    );
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .hero-title {
-    animation: fade-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
-    text-shadow:
-      0 0 18px hsl(250 15% 4% / 0.9),
-      0 2px 28px hsl(250 15% 4% / 0.7);
-  }
-  .hero-tagline,
-  .hero-roles,
-  .hero-socials {
-    text-shadow: 0 0 16px hsl(250 15% 4% / 0.85);
-  }
-
-  .hero-tagline {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  .hero-tagline.tagline-visible {
-    animation: fade-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .hero-tagline.tagline-visible {
-      animation: none;
-      opacity: 1;
-      transform: none;
-    }
-  }
   .hero-roles {
     animation: fade-up 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.12s both;
   }
@@ -160,13 +100,7 @@ import Layout from '@/layouts/Layout.astro'
   }
 
   :global(html[data-still])
-    :is(
-      .hero-title,
-      .hero-roles,
-      .hero-socials,
-      .projects-heading,
-      .writing-heading
-    ) {
+    :is(.hero-roles, .hero-socials, .projects-heading, .writing-heading) {
     animation: none;
   }
 

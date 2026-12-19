@@ -1,52 +1,7 @@
 import { useState, useEffect } from 'react'
-import { DISCORD_USER_ID } from '@/consts'
+import { watchStatus, type Presence, type Status as Live } from '@/lib/lanyard'
 
-type StatusType = 'online' | 'offline' | 'dnd' | 'idle'
-
-interface LanyardActivity {
-  type: number
-  name: string
-  state?: string
-  details?: string
-  application_id?: string
-  timestamps?: {
-    start?: number
-    end?: number
-  }
-  assets?: {
-    large_text?: string
-    large_image?: string
-    small_text?: string
-    small_image?: string
-  }
-}
-
-interface SpotifyData {
-  song: string
-  artist: string
-  album: string
-  album_art_url: string
-  timestamps: {
-    start: number
-    end: number
-  }
-}
-
-interface LanyardData {
-  discord_status: StatusType
-  activities: LanyardActivity[]
-  listening_to_spotify: boolean
-  spotify: SpotifyData | null
-  discord_user: {
-    id: string
-    username: string
-    avatar: string
-    global_name?: string
-    display_name?: string
-  }
-}
-
-const statusConfig: Record<StatusType, { text: string; dotColor: string }> = {
+const statusConfig: Record<Presence, { text: string; dotColor: string }> = {
   online: { text: 'Online', dotColor: 'bg-green-500' },
   idle: { text: 'Away', dotColor: 'bg-yellow-400' },
   dnd: { text: 'Busy', dotColor: 'bg-red-400' },
@@ -54,16 +9,9 @@ const statusConfig: Record<StatusType, { text: string; dotColor: string }> = {
 }
 
 function Status() {
-  const [data, setData] = useState<LanyardData | null>(null)
+  const [data, setData] = useState<Live | null>(null)
 
-  useEffect(() => {
-    fetch(`https://api.lanyard.rest/v1/users/${DISCORD_USER_ID}`)
-      .then((res) => res.json())
-      .then((json) => {
-        if (json.success) setData(json.data)
-      })
-      .catch(() => {})
-  }, [])
+  useEffect(() => watchStatus(setData), [])
 
   if (!data) {
     return (
@@ -77,35 +25,16 @@ function Status() {
     )
   }
 
-  const status = data.discord_status || 'offline'
+  const { presence: status, user, music, other } = data
   const config = statusConfig[status]
-  const user = data.discord_user
-  const displayName = user.display_name || user.global_name || user.username
-  const avatarUrl = `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.webp?size=64`
-
-  // Non-Spotify activities (type !== 2) take priority
-  const customActivity = data.activities.find(
-    (a) => a.type !== 2 && a.type !== 4,
-  )
-  const spotify = data.listening_to_spotify ? data.spotify : null
-
-  const activity =
-    customActivity ||
-    (spotify
-      ? {
-          name: spotify.song,
-          detail: `by ${spotify.artist}`,
-          type: 'spotify' as const,
-        }
-      : null)
 
   return (
-    <div className="flex items-center gap-3 text-sm">
+    <div className="flex max-w-full min-w-0 items-center gap-3 text-sm">
       {/* Avatar with status dot */}
       <div className="relative shrink-0">
         <img
-          src={avatarUrl}
-          alt={displayName}
+          src={user.avatar}
+          alt={user.name}
           width={36}
           height={36}
           className="h-9 w-9 rounded-full"
@@ -118,39 +47,24 @@ function Status() {
       {/* Name + activity */}
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="text-foreground/80 truncate font-medium">
-          {displayName}
+          {user.name}
         </span>
 
         {/* Activity line */}
-        {activity && status !== 'offline' ? (
+        {status !== 'offline' && other && (
           <span className="text-muted-foreground/60 truncate text-xs">
-            {'type' in activity && activity.type === 'spotify' ? (
-              <>
-                Listening to{' '}
-                <span className="text-muted-foreground">{activity.name}</span>{' '}
-                {activity.detail}
-              </>
-            ) : (
-              <>
-                {(activity as LanyardActivity).details ? (
-                  <>
-                    {(activity as LanyardActivity).details} &mdash;{' '}
-                    <span className="text-muted-foreground">
-                      {(activity as LanyardActivity).name}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    {(activity as LanyardActivity).name}
-                    {(activity as LanyardActivity).state && (
-                      <> &mdash; {(activity as LanyardActivity).state}</>
-                    )}
-                  </>
-                )}
-              </>
-            )}
+            {other.detail && <>{other.detail} &mdash; </>}
+            <span className="text-muted-foreground">{other.title}</span>
           </span>
-        ) : (
+        )}
+        {status !== 'offline' && music && (
+          <span className="text-muted-foreground/60 truncate text-xs">
+            Listening to{' '}
+            <span className="text-muted-foreground">{music.title}</span>
+            {music.detail && <> by {music.detail}</>}
+          </span>
+        )}
+        {(status === 'offline' || (!other && !music)) && (
           <span className="text-muted-foreground/50 text-xs">
             {config.text}
           </span>

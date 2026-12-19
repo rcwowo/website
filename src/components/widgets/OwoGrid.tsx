@@ -1,17 +1,11 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { TAGLINES } from '@/consts'
+import { FACE, smoothPath, type Pt } from '@/lib/face'
+import { watchStatus, type Activities, type Presence } from '@/lib/lanyard'
+import { createDisplay } from '@/lib/led/display'
+import { createNotch } from '@/lib/notch'
 
-type Pt = { x: number; y: number }
 type Dot = { x: number; y: number; r: number }
-type Grain = {
-  x: number
-  y: number
-  r: number
-  field: number
-  n: number
-  fade: number
-  dust: boolean
-}
-
 function mulberry32(seed: number) {
   let a = seed >>> 0
   return () => {
@@ -21,81 +15,6 @@ function mulberry32(seed: number) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
-}
-
-function jitteredRing(
-  cx: number,
-  cy: number,
-  r: number,
-  n: number,
-  seed: number,
-  amp: number,
-) {
-  const rand = mulberry32(seed)
-  const pts: Pt[] = []
-  for (let i = 0; i < n; i++) {
-    const t = (i / n) * Math.PI * 2
-    const rr = r + (rand() - 0.5) * 2 * amp
-    const wobble = (rand() - 0.5) * 0.05
-    pts.push({
-      x: cx + Math.cos(t + wobble) * rr,
-      y: cy + Math.sin(t + wobble) * rr,
-    })
-  }
-  return pts
-}
-
-function jitteredW(
-  cx: number,
-  cy: number,
-  w: number,
-  h: number,
-  n: number,
-  seed: number,
-  amp: number,
-) {
-  const rand = mulberry32(seed)
-  const pts: Pt[] = []
-  for (let i = 0; i <= n; i++) {
-    const u = i / n
-    const local = u < 0.5 ? u * 2 : (u - 0.5) * 2
-    const dir = u < 0.5 ? -1 : 1
-    const x = cx + (u - 0.5) * w
-    const y = cy + 4 * local * (1 - local) * h
-    const px = -4 * (1 - 2 * local) * h
-    const py = dir * w
-    const len = Math.hypot(px, py) || 1
-    const j = (rand() - 0.5) * 2 * amp
-    pts.push({
-      x: x + (px / len) * j,
-      y: y + (py / len) * j,
-    })
-  }
-  return pts
-}
-
-function strokeClosed(
-  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  pts: Pt[],
-) {
-  if (pts.length === 0) return
-  ctx.beginPath()
-  ctx.moveTo(pts[0].x, pts[0].y)
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
-  ctx.closePath()
-  ctx.stroke()
-}
-
-function fillClosed(
-  ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D,
-  pts: Pt[],
-) {
-  if (pts.length === 0) return
-  ctx.beginPath()
-  ctx.moveTo(pts[0].x, pts[0].y)
-  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y)
-  ctx.closePath()
-  ctx.fill()
 }
 
 function strokeOpen(
@@ -159,13 +78,26 @@ function hash2(x: number, y: number) {
   return n - Math.floor(n)
 }
 
-const FACE_ASPECT = 465 / 203
+const FACE_ASPECT = FACE.aspect
 const FACE_STEPS = 16
 const BLOOM_SCALE = 0.32
 const MAX_RENDER_W = 1440
 const MAX_RENDER_H = 900
 const MAX_COLS = 144
 const MAX_ROWS = 90
+const WALL_COLS = 125
+const WALL_MAX_CELL = 5
+const WALL_MAX_W = 2560
+const WALL_TEXT_ROWS = 22
+const WALL_TEXT_COLS = 150
+const WALL_FLOOR_ROWS = 6
+const BAR_COLS = 5
+const LED_STEPS = 24
+const GRAIN_STEPS = 25
+const SAY_AFTER = 1900
+const SLEEP_Z = ['####', '..#.', '.#..', '####']
+const BREATH_SECONDS = 4.6
+const AWAKE_MS = 4000
 const STAGE_CELL = 10
 const STAGE_FACE_H = 460
 const STAGE_FACE_W = STAGE_FACE_H * FACE_ASPECT
@@ -176,6 +108,8 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const sharpRef = useRef<HTMLCanvasElement>(null)
   const bloomRef = useRef<HTMLCanvasElement>(null)
+  const [tagline, setTagline] = useState('')
+  const [activities, setActivities] = useState<Activities | null>(null)
 
   useEffect(() => {
     const wrapEl = wrapRef.current
@@ -202,13 +136,8 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       faceInner.push(`hsla(330, 30%, 94%, ${0.28 + inten * 0.4})`)
     }
 
-    const leftEye = jitteredRing(0, 0, 1, 72, 1337, 0.045)
-    const rightEye = jitteredRing(0, 0, 1, 70, 9001, 0.05)
-    const leftPupil = jitteredRing(0, 0, 1, 28, 4242, 0.08)
-    const rightPupil = jitteredRing(0, 0, 1, 26, 777, 0.09)
     const leftSpiral = jitteredSpiral(2.15, 48, 2718, 0.04)
     const rightSpiral = jitteredSpiral(2.05, 46, 1618, 0.045)
-    const mouth = jitteredW(0, 0, 1, 1, 42, 31415, 0.035)
 
     let width = 0
     let height = 0
@@ -220,8 +149,6 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     let dpr = 1
     let rectLeft = 0
     let rectTop = 0
-    let staticN = new Float32Array(0)
-    let grainCells: Grain[] = []
     let source: OffscreenCanvas | HTMLCanvasElement
     let sourceCtx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D
     const srcScale = 2
@@ -251,6 +178,48 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     if (!sourceCtx) return
 
     const stage = mode === 'stage'
+    const display = stage ? null : createDisplay()
+    const pick = TAGLINES[Math.floor(Math.random() * TAGLINES.length)]
+    const textRegion = { x: 0, y: 0, w: 1, h: WALL_TEXT_ROWS }
+    const ledBuckets: Dot[][] = Array.from({ length: LED_STEPS }, () => [])
+    const ledLen = new Uint16Array(LED_STEPS)
+    const ledOuter: string[] = []
+    const ledInner: string[] = []
+    for (let i = 0; i < LED_STEPS; i++) {
+      const b = i / (LED_STEPS - 1)
+      ledOuter.push(
+        `hsla(330, ${80 - 18 * b}%, ${52 + 26 * b}%, ${0.35 + 0.6 * b})`,
+      )
+      ledInner.push(b > 0.6 ? `hsla(330, 20%, 97%, ${0.15 + 0.6 * b})` : '')
+    }
+    const barStrip = document.createElement('canvas')
+    const barContext = barStrip.getContext('2d')
+    if (!barContext) return
+    const barCtx = barContext
+    let barKey = ''
+    let presence: Presence = 'online'
+    let lids = 1
+    let music = false
+    let musicLevel = 0
+    let sleep = 0
+    let asleep = false
+    let awakeUntil = 0
+    let faceShown = 1
+    let barClear = 0
+    let barBelow = 0
+    const sway = { x: 0, y: 0 }
+    let shownScene: unknown = null
+    let compact = 0
+    let openRole: HTMLButtonElement | null = null
+    const hero = stage ? null : wrap.closest('section')
+    const notchEl = hero?.querySelector<HTMLElement>('[data-notch]')
+    const notch = notchEl ? createNotch(notchEl) : null
+    let notchW = 0
+    let notchH = 0
+    const faceGrid = document.createElement('canvas')
+    const faceGridContext = faceGrid.getContext('2d')
+    if (!faceGridContext) return
+    const faceGridCtx = faceGridContext
 
     const face = {
       cx: 0,
@@ -302,11 +271,10 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     let lastSpinAt = 0
     let spinTurns = 0
     let spinSign = 0
-    let visible = true
+    let visible = document.visibilityState === 'visible'
     let inView = true
     let reduced = false
     let raf = 0
-    let fallback = 0
     let lastT = 0
 
     const reduceMq = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -347,57 +315,66 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
         return
       }
 
-      const maxW = width * 0.96
-      const maxH = height * 0.9
-      let w = maxW
-      let h = w / FACE_ASPECT
-      if (h > maxH) {
-        h = maxH
-        w = h * FACE_ASPECT
-      }
-      face.w = w
-      face.h = h
+      textRegion.w = Math.min(cols - 8, WALL_TEXT_COLS)
+      textRegion.x = Math.round((cols - textRegion.w) / 2)
+      textRegion.y = rows - WALL_TEXT_ROWS - WALL_FLOOR_ROWS
+      display?.setRegion({ ...textRegion }, cols, rows)
+      poseFace()
+    }
+
+    function poseFace() {
+      const room = textRegion.y * cell
+      const fit = (width * 0.86) / FACE_ASPECT
+      const restRoom = height - notchH * (width / displayW)
+      const restH = Math.min(restRoom * 0.74, fit)
+      const saysH = Math.min(room * 0.78, fit)
+      face.h = lerp(restH, saysH, compact)
+      face.w = face.h * FACE_ASPECT
       face.cx = width * 0.5
-      face.cy = height * 0.4
+      face.cy = lerp(restRoom * 0.5, room * 0.52, compact)
     }
 
     function resize() {
       const rect = wrap.getBoundingClientRect()
       displayW = Math.max(1, rect.width)
       displayH = Math.max(1, rect.height)
-      const cap = Math.min(1, MAX_RENDER_W / displayW, MAX_RENDER_H / displayH)
+      notchW = notchEl?.offsetWidth ?? 0
+      notchH = notchEl?.offsetHeight ?? 0
+      const cap = stage
+        ? Math.min(1, MAX_RENDER_W / displayW, MAX_RENDER_H / displayH)
+        : Math.min(1, WALL_MAX_W / displayW)
       width = displayW * cap
       height = displayH * cap
-      dpr = Math.min(1.5, window.devicePixelRatio || 1)
+      dpr = Math.min(stage ? 1.5 : 2, window.devicePixelRatio || 1)
       if (stage) {
         cell = Math.max(0.5, STAGE_CELL * stageScale())
         cols = Math.max(8, Math.ceil(width / cell))
         rows = Math.max(8, Math.ceil(height / cell))
       } else {
-        cell = width < 640 ? 12 : 10
-        cols = Math.max(8, Math.round(width / cell))
-        rows = Math.max(8, Math.round(height / cell))
-        cell = width / cols
+        cell = Math.min(WALL_MAX_CELL * cap, width / WALL_COLS)
+        cols = Math.ceil(width / cell)
+        rows = Math.max(1, Math.floor(height / cell))
       }
-      if (cols > MAX_COLS) {
+      if (stage && cols > MAX_COLS) {
         cols = MAX_COLS
         cell = width / cols
         rows = Math.max(8, Math.ceil(height / cell))
       }
-      if (rows > MAX_ROWS) {
+      if (stage && rows > MAX_ROWS) {
         rows = MAX_ROWS
         cell = height / rows
         cols = Math.max(8, Math.ceil(width / cell))
       }
 
-      sharp.width = Math.floor(width * dpr)
-      sharp.height = Math.floor(height * dpr)
+      sharp.width = Math.max(1, Math.floor(width * dpr))
+      sharp.height = Math.max(1, Math.floor(height * dpr))
       sharp.style.width = `${displayW}px`
       sharp.style.height = `${displayH}px`
       sharpCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      bloom.width = Math.max(1, Math.ceil(sharp.width * BLOOM_SCALE))
-      bloom.height = Math.max(1, Math.ceil(sharp.height * BLOOM_SCALE))
+      const bloomScale = BLOOM_SCALE / (stage ? 1 : dpr)
+      bloom.width = Math.max(1, Math.ceil(sharp.width * bloomScale))
+      bloom.height = Math.max(1, Math.ceil(sharp.height * bloomScale))
       bloom.style.width = `${displayW}px`
       bloom.style.height = `${displayH}px`
       bloomCtx.setTransform(1, 0, 0, 1, 0, 0)
@@ -405,50 +382,68 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       source.width = cols * srcScale
       source.height = rows * srcScale
 
-      staticN = new Float32Array(cols * rows)
-      for (let gy = 0; gy < rows; gy++) {
-        for (let gx = 0; gx < cols; gx++) {
-          staticN[gy * cols + gx] = hash2(gx + 3, gy + 11)
-        }
-      }
-
-      grainCells = []
-      for (let gy = 0; gy < rows; gy++) {
-        const fade = stage ? 1 : clamp(1 - (gy / rows - 0.46) / 0.48, 0, 1)
-        if (fade <= 0.03) continue
-        for (let gx = 0; gx < cols; gx++) {
-          const n = staticN[gy * cols + gx]
-          const field = 0.045 + n * 0.04
-          const dust = n > 0.88
-          if (!dust && field * fade < 0.02) continue
-          grainCells.push({
-            x: (gx + 0.5) * cell,
-            y: (gy + 0.5) * cell,
-            r: cell * (0.12 + n * 0.09),
-            field,
-            n,
-            fade,
-            dust,
-          })
-        }
-      }
-
       grain.width = Math.max(1, Math.floor(width * dpr))
       grain.height = Math.max(1, Math.floor(height * dpr))
       grainCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
-      grainCtx.clearRect(0, 0, width, height)
-      for (const g of grainCells) {
-        const extra = g.dust ? 0.058 : 0
-        const alpha = (g.field + extra) * g.fade
-        if (alpha < 0.018) continue
-        grainCtx.beginPath()
-        grainCtx.fillStyle = `hsla(265, 28%, ${42 + g.n * 24}%, ${alpha})`
-        grainCtx.arc(g.x, g.y, g.r, 0, Math.PI * 2)
-        grainCtx.fill()
+      const shades = Array.from({ length: GRAIN_STEPS }, () => new Path2D())
+      for (let gy = 0; gy < rows; gy++) {
+        for (let gx = 0; gx < cols; gx++) {
+          const n = hash2(gx + 3, gy + 11)
+          const x = (gx + 0.5) * cell
+          const y = (gy + 0.5) * cell
+          const r = cell * (0.12 + n * 0.09)
+          const shade = shades[Math.floor(n * GRAIN_STEPS)]
+          shade.moveTo(x + r, y)
+          shade.arc(x, y, r, 0, Math.PI * 2)
+        }
       }
+      shades.forEach((shade, i) => {
+        const n = (i + 0.5) / GRAIN_STEPS
+        const alpha = 0.045 + n * 0.04 + (n > 0.88 ? 0.058 : 0)
+        grainCtx.fillStyle = `hsla(265, 28%, ${42 + n * 24}%, ${alpha})`
+        grainCtx.fill(shade)
+      })
 
       measureFace()
+      if (!stage) prepareFaceGrid()
       syncRect()
+    }
+
+    function prepareFaceGrid() {
+      faceGrid.width = sharp.width
+      faceGrid.height = sharp.height
+      faceGridCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      const dots = (color: string, radius: number) => {
+        faceGridCtx.fillStyle = color
+        faceGridCtx.beginPath()
+        for (let gy = 0; gy < rows; gy++)
+          for (let gx = 0; gx < cols; gx++) {
+            const x = (gx + 0.5) * cell
+            const y = (gy + 0.5) * cell
+            faceGridCtx.moveTo(x + radius, y)
+            faceGridCtx.arc(x, y, radius, 0, Math.PI * 2)
+          }
+        faceGridCtx.fill()
+      }
+      dots(faceOuter[FACE_STEPS - 1], cell * 0.42)
+      dots(faceInner[FACE_STEPS - 1], cell * 0.19)
+    }
+
+    function copyRun(gx: number, gy: number, n: number) {
+      const x = gx * cell
+      const y = gy * cell
+      const w = n * cell
+      sharpCtx.drawImage(
+        faceGrid,
+        x * dpr,
+        y * dpr,
+        w * dpr,
+        cell * dpr,
+        x,
+        y,
+        w,
+        cell,
+      )
     }
 
     function aimFromLocal(x: number, y: number) {
@@ -485,10 +480,10 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     }
 
     function setLogoLook() {
-      targetLX = -1
-      targetLY = 0.06
-      targetRX = 1
-      targetRY = 0.06
+      targetLX = FACE.logoLook.left.x
+      targetLY = FACE.logoLook.left.y
+      targetRX = FACE.logoLook.right.x
+      targetRY = FACE.logoLook.right.y
       pendingRAt = 0
     }
 
@@ -542,11 +537,9 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
         { x: window.innerWidth * 0.3, y: window.innerHeight * 0.68 },
       ]
 
-      const ids = ['tagline', 'projects']
-      for (const id of ids) {
-        const el = document.getElementById(id)
-        if (!el) continue
-        const r = el.getBoundingClientRect()
+      const projects = document.getElementById('projects')
+      if (projects) {
+        const r = projects.getBoundingClientRect()
         spots.push({ x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 })
       }
 
@@ -563,34 +556,6 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     function scheduleBlink(now: number) {
       nextBlink = now + 2200 + Math.random() * 3800
       if (Math.random() < 0.18) nextBlink = now + 180
-    }
-
-    function placeRing(
-      unit: Pt[],
-      cx: number,
-      cy: number,
-      r: number,
-      sy: number,
-    ) {
-      const out: Pt[] = []
-      for (const p of unit) {
-        out.push({
-          x: cx + p.x * r,
-          y: cy + p.y * r * sy,
-        })
-      }
-      return out
-    }
-
-    function placeW(unit: Pt[], cx: number, cy: number, w: number, h: number) {
-      const out: Pt[] = []
-      for (const p of unit) {
-        out.push({
-          x: cx + p.x * w,
-          y: cy + p.y * h,
-        })
-      }
-      return out
     }
 
     function placeSpiral(
@@ -689,10 +654,9 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
 
       const fw = face.w
       const fh = face.h
-      const leftR = fw * 0.148
-      const rightR = fw * 0.141
-      const stroke = fw * 0.054
-      const pupilR = fw * 0.045
+      const stroke = fw * FACE.eyeStroke
+      const eyeR = fw * FACE.eyeRadius
+      const pupilR = fw * FACE.pupilRadius
       const now = performance.now()
       const dizz = reduced ? 0 : dizzyAmt
       const avgLookX = (lookLX + lookRX) * 0.5
@@ -703,82 +667,96 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       const turn = reduced
         ? 0
         : avgLookX * 0.05 + dizz * Math.sin(now * 0.013) * 0.07
+      const breath = reduced
+        ? 0
+        : sleep * Math.sin((now / 1000 / BREATH_SECONDS) * Math.PI * 2)
+      sway.x = shiftX * (1 - sleep)
+      sway.y = shiftY * (1 - sleep) + breath * fh * 0.025
 
-      ctx.translate(face.cx + shiftX, face.cy + shiftY)
-      ctx.rotate(turn)
+      ctx.translate(face.cx + sway.x, face.cy + sway.y)
+      ctx.rotate(turn * (1 - sleep))
+      ctx.scale(1 + breath * 0.012, 1 + breath * 0.012)
 
-      const leftC = { x: -fw * 0.322, y: -fh * 0.055 }
-      const rightC = { x: fw * 0.326, y: -fh * 0.05 }
-
-      ctx.lineWidth = stroke
-
-      const leftAmt = wakeOpen * (1 - blink)
-      const rightAmt = wakeOpenR * (1 - blink)
-      const leftEyeOpen = 0.07 + leftAmt * (0.93 - dizz * 0.14)
-      const rightEyeOpen = 0.07 + rightAmt * (0.93 - dizz * 0.14)
-      strokeClosed(
-        ctx,
-        placeRing(leftEye, leftC.x, leftC.y, leftR, leftEyeOpen),
-      )
-      strokeClosed(
-        ctx,
-        placeRing(rightEye, rightC.x, rightC.y, rightR, rightEyeOpen),
-      )
-
-      let lx = lookLX * leftR * 0.48
-      let ly = lookLY * leftR * 0.38 * leftEyeOpen
-      let rx = lookRX * rightR * 0.48
-      let ry = lookRY * rightR * 0.38 * rightEyeOpen
-
-      if (dizz > 0.08) {
-        const spin = now * 0.0088 * (0.5 + dizz)
-        const rad = leftR * (0.16 + dizz * 0.2)
-        lx = Math.cos(spin) * rad
-        ly = Math.sin(spin) * rad * leftEyeOpen
-        rx = Math.cos(-spin + 0.85) * rad
-        ry = Math.sin(-spin + 0.85) * rad * rightEyeOpen
-      }
-
-      if (dizz > 0.28 && leftAmt > 0.22) {
-        const rot = now * 0.013
-        const sr = pupilR * (1.2 + dizz * 0.28)
-        ctx.lineWidth = stroke * 0.4
-        strokeOpen(
-          ctx,
-          placeSpiral(leftSpiral, leftC.x + lx, leftC.y + ly, sr, rot),
+      const drawEye = (
+        outline: Pt[],
+        center: Pt,
+        amount: number,
+        look: Pt,
+        spiral: Pt[],
+        spinSign: number,
+      ) => {
+        const open = 0.05 + amount * (0.95 - dizz * 0.14)
+        const cx = center.x * fw
+        const cy = center.y * fw + sleep * eyeR * 0.3
+        const ring = smoothPath(
+          outline.map((p) => ({
+            x: p.x * fw,
+            y: cy + (p.y - center.y) * fw * open * (1 - sleep * 0.8),
+          })),
+          true,
         )
         ctx.lineWidth = stroke
-      } else if (leftAmt > 0.28) {
-        fillClosed(
-          ctx,
-          placeRing(leftPupil, leftC.x + lx, leftC.y + ly, pupilR, 1),
-        )
+        ctx.stroke(ring)
+        if (amount < 0.3) return
+
+        let x = cx + look.x * eyeR * 0.62
+        let y = cy + look.y * eyeR * 0.5 * open
+        if (dizz > 0.08) {
+          const spin = now * 0.0088 * (0.5 + dizz) * spinSign
+          const rad = eyeR * (0.16 + dizz * 0.2)
+          x = cx + Math.cos(spin) * rad
+          y = cy + Math.sin(spin) * rad * open
+        }
+
+        ctx.save()
+        ctx.clip(ring)
+        if (dizz > 0.28) {
+          ctx.lineWidth = stroke * 0.4
+          strokeOpen(
+            ctx,
+            placeSpiral(
+              spiral,
+              x,
+              y,
+              pupilR * (0.9 + dizz * 0.2),
+              now * 0.013 * spinSign,
+            ),
+          )
+        } else {
+          ctx.beginPath()
+          ctx.arc(x, y, pupilR, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.restore()
       }
 
-      if (dizz > 0.28 && rightAmt > 0.22) {
-        const rot = now * 0.013
-        const sr = pupilR * (1.2 + dizz * 0.28)
-        ctx.lineWidth = stroke * 0.4
-        strokeOpen(
-          ctx,
-          placeSpiral(
-            rightSpiral,
-            rightC.x + rx,
-            rightC.y + ry,
-            sr * 0.96,
-            -rot + 0.7,
-          ),
-        )
-        ctx.lineWidth = stroke
-      } else if (rightAmt > 0.28) {
-        fillClosed(
-          ctx,
-          placeRing(rightPupil, rightC.x + rx, rightC.y + ry, pupilR * 0.96, 1),
-        )
-      }
+      drawEye(
+        FACE.leftEye,
+        FACE.leftCenter,
+        wakeOpen * (1 - blink) * lids,
+        { x: lookLX, y: lookLY },
+        leftSpiral,
+        1,
+      )
+      drawEye(
+        FACE.rightEye,
+        FACE.rightCenter,
+        wakeOpenR * (1 - blink) * lids,
+        { x: lookRX, y: lookRY },
+        rightSpiral,
+        -1,
+      )
 
-      ctx.lineWidth = stroke * 0.94
-      strokeOpen(ctx, placeW(mouth, fw * 0.006, fh * 0.02, fw * 0.22, fh * 0.4))
+      ctx.lineWidth = fw * FACE.mouthStroke
+      ctx.stroke(
+        smoothPath(
+          FACE.mouth.map((p, i, { length }) => ({
+            x: lerp(p.x, lerp(-0.052, 0.088, i / (length - 1)), sleep) * fw,
+            y: lerp(p.y, 0.15, sleep) * fw,
+          })),
+          false,
+        ),
+      )
     }
 
     function addDot(
@@ -802,27 +780,166 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       counts[idx] = i + 1
     }
 
-    function fillDots(buckets: Dot[][], counts: Uint16Array, colors: string[]) {
-      for (let i = 0; i < FACE_STEPS; i++) {
+    function fillDots(
+      ctx: CanvasRenderingContext2D,
+      buckets: Dot[][],
+      counts: Uint16Array,
+      colors: string[],
+      scale = 1,
+    ) {
+      for (let i = 0; i < colors.length; i++) {
         const n = counts[i]
-        if (!n) continue
+        if (!n || !colors[i]) continue
         const bucket = buckets[i]
-        sharpCtx.fillStyle = colors[i]
-        sharpCtx.beginPath()
+        ctx.fillStyle = colors[i]
+        ctx.beginPath()
         for (let j = 0; j < n; j++) {
           const d = bucket[j]
-          sharpCtx.moveTo(d.x + d.r, d.y)
-          sharpCtx.arc(d.x, d.y, d.r, 0, Math.PI * 2)
+          const r = d.r * scale
+          ctx.moveTo(d.x + r, d.y)
+          ctx.arc(d.x, d.y, r, 0, Math.PI * 2)
         }
-        sharpCtx.fill()
+        ctx.fill()
       }
     }
 
-    function paintDots() {
-      drawFaceSource()
+    function led(x: number, y: number, v: number) {
+      if (v < 0.04 || x < 0 || x >= cols || y < 0 || y >= rows) return
+      const b = clamp(v / 1.6, 0, 1) ** 0.7
+      addDot(
+        ledBuckets,
+        ledLen,
+        Math.round(b * (LED_STEPS - 1)),
+        (x + 0.5) * cell,
+        (y + 0.5) * cell,
+        cell * (0.24 + 0.18 * b),
+      )
+    }
 
-      const img = sourceCtx.getImageData(0, 0, source.width, source.height)
-      const data = img.data
+    function fillLeds(ctx = sharpCtx) {
+      fillDots(ctx, ledBuckets, ledLen, ledOuter)
+      fillDots(ctx, ledBuckets, ledLen, ledInner, 0.5)
+      ledLen.fill(0)
+    }
+
+    function prepareBar(room: number) {
+      const key = `${room}:${cell}:${dpr}`
+      if (key === barKey) return
+      barKey = key
+      barStrip.width = Math.ceil((BAR_COLS - 1) * cell * dpr)
+      barStrip.height = Math.ceil(room * cell * dpr)
+      barCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ledLen.fill(0)
+      for (let y = 0; y < room; y++) {
+        const v = 0.12 + 0.5 * ((y + 1) / room)
+        for (let x = 0; x < BAR_COLS - 1; x++) led(x, y, v)
+      }
+      fillLeds(barCtx)
+    }
+
+    function barGoal(tabUp: boolean) {
+      const tab = tabUp ? notchW : notchW * (notch?.open() ?? 0)
+      return {
+        clear: Math.max(
+          (display?.width() ?? 0) / 2 + 5,
+          (tab * (width / displayW)) / cell / 2,
+        ),
+        below: (rows - (display?.bottom() ?? rows)) * 0.72,
+      }
+    }
+
+    function paintSpectrum(time: number) {
+      if (musicLevel < 0.02) return
+      const room = Math.round(rows * 0.42)
+      if (room < 1) return
+      const mid = Math.floor(cols / 2)
+      const clear = barClear
+      const belowText = Math.min(room, barBelow)
+      const eyeBottom = (face.cy + face.h * 0.28) / cell
+      const under = Math.max(WALL_FLOOR_ROWS, rows - eyeBottom - 2)
+      const faceHalf = (face.w * 0.49) / cell
+      const barW = (BAR_COLS - 1) * cell
+      prepareBar(room)
+      sharpCtx.globalAlpha = musicLevel
+      for (let bar = 0; bar * BAR_COLS < mid + 1; bar++) {
+        const seed = hash2(bar, 7) * Math.PI * 2
+        const wave = reduced
+          ? 0.5 + 0.3 * Math.sin(seed)
+          : 0.5 +
+            0.28 * Math.sin(time * 2.3 + seed) +
+            0.22 * Math.sin(time * 5.1 + seed * 2.7 + bar * 0.6)
+        const side = clamp((bar * BAR_COLS - clear) / 24, 0, 1)
+        const outside = clamp((bar * BAR_COLS - faceHalf) / 10, 0, 1)
+        const top = lerp(Math.min(under, room), room, outside)
+        const limit = lerp(
+          lerp(Math.max(WALL_FLOOR_ROWS - 2, belowText), room, side),
+          lerp(Math.min(WALL_FLOOR_ROWS - 2, top), top, side),
+          faceShown,
+        )
+        const h = Math.round(limit * (0.15 + 0.85 * wave) * musicLevel)
+        if (h < 1) continue
+        const barH = h * cell
+        for (const gx of [
+          mid + bar * BAR_COLS,
+          mid - bar * BAR_COLS - BAR_COLS,
+        ]) {
+          sharpCtx.drawImage(
+            barStrip,
+            0,
+            (room - h) * cell * dpr,
+            barW * dpr,
+            barH * dpr,
+            gx * cell,
+            (rows - h) * cell,
+            barW,
+            barH,
+          )
+        }
+      }
+      sharpCtx.globalAlpha = 1
+    }
+
+    function paintSleep(time: number) {
+      if (sleep < 0.5 || reduced || faceShown < 1) return
+      const x = (face.cx + sway.x + face.w * 0.4) / cell
+      const y = (face.cy + sway.y - face.h * 0.16) / cell
+      const strength = (sleep - 0.5) * 2
+      for (let i = 0; i < 3; i++) {
+        const u = (time / (BREATH_SECONDS * 3) + i / 3) % 1
+        const zx = Math.min(cols - 5, Math.round(x + u * 18))
+        const zy = Math.round(y - u * 20)
+        const v = 0.9 * strength * Math.sin(u * Math.PI)
+        SLEEP_Z.forEach((row, gy) =>
+          [...row].forEach((c, gx) => {
+            if (c === '#') led(zx + gx, zy + gy, v)
+          }),
+        )
+      }
+    }
+
+    function paintWall(time: number) {
+      paintSpectrum(time)
+      display?.paint(performance.now(), reduced, led)
+      paintSleep(time)
+      fillLeds()
+    }
+
+    function paintDots() {
+      const gx0 = Math.max(0, Math.floor((face.cx - face.w * 0.58) / cell))
+      const gx1 = Math.min(cols, Math.ceil((face.cx + face.w * 0.58) / cell))
+      const gy0 = Math.max(0, Math.floor((face.cy - face.h * 0.64) / cell))
+      const gy1 = Math.min(rows, Math.ceil((face.cy + face.h * 0.64) / cell))
+      const spanW = (gx1 - gx0) * srcScale
+      const drawFace = faceShown > 0 && gx1 > gx0 && gy1 > gy0
+      if (drawFace) drawFaceSource()
+      const data = drawFace
+        ? sourceCtx.getImageData(
+            gx0 * srcScale,
+            gy0 * srcScale,
+            spanW,
+            (gy1 - gy0) * srcScale,
+          ).data
+        : []
       const time = performance.now() * 0.001
 
       sharpCtx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -832,27 +949,35 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       outerLen.fill(0)
       innerLen.fill(0)
 
-      for (let gy = 0; gy < rows; gy++) {
-        const fade = stage ? 1 : clamp(1 - (gy / rows - 0.48) / 0.46, 0, 1)
-        if (fade <= 0.02) continue
-
-        for (let gx = 0; gx < cols; gx++) {
+      for (let gy = gy0; gy < gy1 && drawFace; gy++) {
+        let run = 0
+        for (let gx = gx0; gx < gx1; gx++) {
           let sum = 0
-          const x0 = gx * srcScale
-          const y0 = gy * srcScale
+          const x0 = (gx - gx0) * srcScale
+          const y0 = (gy - gy0) * srcScale
           for (let oy = 0; oy < srcScale; oy++) {
             for (let ox = 0; ox < srcScale; ox++) {
-              const i = ((y0 + oy) * source.width + (x0 + ox)) * 4
+              const i = ((y0 + oy) * spanW + (x0 + ox)) * 4
               sum += data[i]
             }
           }
           const cover = sum / (255 * srcScale * srcScale)
+          if (faceShown < 1 && hash2(gx, gy) >= faceShown) continue
+          if (!stage && faceShown >= 1) {
+            if (cover > 0.97) {
+              run++
+              if (gx === gx1 - 1) copyRun(gx - run + 1, gy, run)
+              continue
+            }
+            if (run) copyRun(gx - run, gy, run)
+            run = 0
+          }
           if (cover < 0.04) continue
 
           const flicker = reduced
             ? 1
             : 0.95 + 0.05 * Math.sin(time * 2.4 + gx * 0.63 + gy * 1.07)
-          const intensity = cover * fade * flicker
+          const intensity = cover * flicker
           if (intensity < 0.05) continue
 
           const x = (gx + 0.5) * cell
@@ -868,12 +993,13 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
         }
       }
 
-      fillDots(outerBuckets, outerLen, faceOuter)
-      fillDots(innerBuckets, innerLen, faceInner)
+      fillDots(sharpCtx, outerBuckets, outerLen, faceOuter)
+      fillDots(sharpCtx, innerBuckets, innerLen, faceInner)
+      if (!stage) paintWall(time)
 
       bloomCtx.setTransform(1, 0, 0, 1, 0, 0)
       bloomCtx.clearRect(0, 0, bloom.width, bloom.height)
-      bloomCtx.filter = 'blur(8px)'
+      bloomCtx.filter = stage ? 'blur(8px)' : 'blur(5px)'
       bloomCtx.drawImage(
         sharp,
         0,
@@ -898,39 +1024,22 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       )
     }
 
-    function clearSchedule() {
+    function stopLoop() {
       if (raf) cancelAnimationFrame(raf)
-      if (fallback) window.clearTimeout(fallback)
       raf = 0
-      fallback = 0
     }
 
     function schedule() {
       raf = requestAnimationFrame(step)
-      fallback = window.setTimeout(() => {
-        fallback = 0
-        if (!raf) return
-        cancelAnimationFrame(raf)
-        raf = 0
-        step(performance.now())
-      }, 28)
     }
 
     function startLoop() {
-      if (reduced || !visible || !inView || raf || fallback) return
+      if (reduced || !visible || !inView || raf) return
       lastT = 0
       schedule()
     }
 
-    function stopLoop() {
-      clearSchedule()
-    }
-
     function step(now: number) {
-      if (fallback) {
-        window.clearTimeout(fallback)
-        fallback = 0
-      }
       raf = 0
       const dt = lastT ? clamp((now - lastT) / 1000, 0.001, 0.034) : 0.016
       lastT = now
@@ -973,6 +1082,46 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
         wakeOpenR += (wakeOpen - wakeOpenR) * (1 - Math.exp(-dt * 7.2))
       } else if (dizzyRecover === 0) {
         wakeOpenR += (wakeOpen - wakeOpenR) * (1 - Math.exp(-dt * 18))
+      }
+
+      if (now - startedAt > SAY_AFTER) display?.say(pick, now)
+      display?.update(now, !!openRole, reduced)
+      const busy = display?.busy() ?? false
+      const kind = display?.kind()
+      const tabUp = !busy || !!display?.clearing(now, !!openRole)
+      notch?.step(tabUp ? 1 : 0, dt)
+      faceShown = clamp(
+        faceShown + (kind === 'activity' ? -dt / 0.45 : dt / 0.6),
+        0,
+        1,
+      )
+      const goal = barGoal(tabUp)
+      barClear += (goal.clear - barClear) * (1 - Math.exp(-dt * 8))
+      barBelow += (goal.below - barBelow) * (1 - Math.exp(-dt * 6))
+      if (!stage) {
+        compact +=
+          ((kind === 'tagline' ? 1 : 0) - compact) * (1 - Math.exp(-dt * 6.5))
+        poseFace()
+      }
+
+      asleep =
+        presence === 'offline' && now > awakeUntil && !busy && wakeStage >= 5
+      sleep += ((asleep ? 1 : 0) - sleep) * (1 - Math.exp(-dt * 3))
+      const lidGoal = asleep
+        ? 0
+        : presence === 'idle' && !pointerActive && !busy
+          ? 0.62
+          : 1
+      lids += (lidGoal - lids) * (1 - Math.exp(-dt * (pointerActive ? 12 : 4)))
+      musicLevel += ((music ? 1 : 0) - musicLevel) * (1 - Math.exp(-dt * 2.4))
+
+      const scene = display?.scene() ?? null
+      if (scene !== shownScene) {
+        shownScene = scene
+        if (scene && !pointerActive && wakeStage >= 5 && dizzyRecover === 0) {
+          lookAtLocal(face.cx, (textRegion.y + WALL_TEXT_ROWS / 2) * cell)
+          nextSaccade = now + 1800
+        }
       }
 
       if (pointerActive && now - lastPointer > 2200) {
@@ -1041,13 +1190,23 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
         now > introUntil &&
         now > nextSaccade
       ) {
-        if (!stage && Math.random() < 0.48) {
+        if (!stage && Math.random() < 0.62) {
           setLogoLook()
           nextSaccade = now + 2400 + Math.random() * 2800
         } else {
           pickIdleTarget()
           nextSaccade = now + 900 + Math.random() * 2600
         }
+      }
+
+      if (asleep) {
+        pointerActive = false
+        pendingRAt = 0
+        targetLX = targetLY = targetRX = targetRY = 0
+        blinkClosing = false
+        blink = 0
+        nextBlink = now + 2500
+        nextSaccade = now + 700
       }
 
       const lDist = Math.hypot(targetLX - lookLX, targetLY - lookLY)
@@ -1087,7 +1246,7 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       if (!reduced && visible && inView) {
         schedule()
       } else {
-        clearSchedule()
+        stopLoop()
       }
     }
 
@@ -1109,6 +1268,11 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
       }
       const now = performance.now()
       lastPointer = now
+      if (presence === 'offline' && wakeStage >= 5) {
+        const y = pointerY - rectTop
+        if (y > 0 && y < displayH) awakeUntil = now + AWAKE_MS
+        if (now > awakeUntil) return
+      }
       if (wakeStage < 4) beginWake(now, 4, wakeOpen, 1, 500)
       if (dizzyRecover === 0 && dizzyAmt < 0.35) {
         pointerActive = true
@@ -1119,6 +1283,7 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
 
     function onVisibility() {
       visible = document.visibilityState === 'visible'
+      if (visible && wakeStage === 0) startedAt = performance.now()
       if (visible) startLoop()
       else stopLoop()
     }
@@ -1137,8 +1302,9 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
         headY = 0
         dizzyAmt = 0
         dizzyRecover = 0
-        paintDots()
-      } else if (visible && inView) {
+        paintStill()
+      } else {
+        if (!Number.isFinite(nextBlink)) scheduleBlink(performance.now())
         startLoop()
       }
     }
@@ -1161,7 +1327,7 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     const ro = new ResizeObserver(() => {
       resize()
       if (reduced) {
-        paintDots()
+        paintStill()
         return
       }
       if (visible && wrapOnScreen()) {
@@ -1211,10 +1377,117 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
     document.addEventListener('visibilitychange', onVisibility)
     reduceMq.addEventListener('change', onReduceChange)
 
-    if (!reduced) schedule()
+    startLoop()
+
+    function paintStill() {
+      if (display) refreshStill()
+      else paintDots()
+    }
+
+    function refreshStill() {
+      if (!reduced || !display) return
+      display.update(performance.now(), !!openRole, reduced)
+      const kind = display.scene()?.kind
+      notch?.set(kind ? 0 : 1)
+      compact = kind === 'tagline' ? 1 : 0
+      faceShown = kind === 'activity' ? 0 : 1
+      sleep = presence === 'offline' && !kind ? 1 : 0
+      lids = sleep ? 0 : presence === 'idle' && !kind ? 0.62 : 1
+      const goal = barGoal(!kind)
+      barClear = goal.clear
+      barBelow = goal.below
+      musicLevel = music ? 1 : 0
+      poseFace()
+      paintDots()
+    }
+
+    const roleButtons = [
+      ...(hero?.querySelectorAll<HTMLButtonElement>('[data-role]') ?? []),
+    ]
+    let roleTimer = 0
+    let touched = false
+
+    function showRole(button: HTMLButtonElement) {
+      window.clearTimeout(roleTimer)
+      if (openRole === button) return
+      openRole?.setAttribute('aria-pressed', 'false')
+      button.setAttribute('aria-pressed', 'true')
+      openRole = button
+      display?.dismiss(performance.now())
+      notch?.show(`role-${button.dataset.role}`)
+      refreshStill()
+    }
+
+    function hideRole(delay = 220) {
+      window.clearTimeout(roleTimer)
+      roleTimer = window.setTimeout(() => {
+        openRole?.setAttribute('aria-pressed', 'false')
+        openRole = null
+        notch?.show('name')
+        refreshStill()
+      }, delay)
+    }
+
+    function onRole(e: Event) {
+      const button = e.currentTarget as HTMLButtonElement
+      const touch = e instanceof PointerEvent && e.pointerType === 'touch'
+      if (e.type === 'pointerdown') touched = touch
+      else if (e.type === 'click') {
+        const keyboard = (e as MouseEvent).detail === 0
+        if (openRole === button && (touched || keyboard)) hideRole(0)
+        else {
+          showRole(button)
+          if (touched) hideRole(6000)
+        }
+      } else if (touch) return
+      else if (e.type === 'pointerenter') showRole(button)
+      else if (e.type === 'focus') {
+        if (button.matches(':focus-visible')) showRole(button)
+      } else if (e.type === 'blur' || !button.matches(':focus-visible'))
+        hideRole()
+    }
+
+    const ROLE_EVENTS = [
+      'pointerenter',
+      'pointerleave',
+      'pointerdown',
+      'focus',
+      'blur',
+      'click',
+    ]
+    for (const button of roleButtons)
+      for (const type of ROLE_EVENTS) button.addEventListener(type, onRole)
+
+    let unwatch = () => {}
+    let stillTimer = 0
+    if (display) {
+      setTagline(pick)
+      stillTimer = window.setInterval(() => {
+        const before = display.scene()
+        if (!reduced) return
+        display.say(pick, performance.now())
+        display.update(performance.now(), !!openRole, reduced)
+        if (display.scene() !== before || before !== shownScene) {
+          shownScene = display.scene()
+          refreshStill()
+        }
+      }, 250)
+      unwatch = watchStatus((status) => {
+        presence = status.presence
+        music = !!status.music
+        setActivities(status)
+        display.setActivities(status, performance.now())
+        refreshStill()
+      })
+    }
 
     return () => {
-      clearSchedule()
+      unwatch()
+      window.clearTimeout(roleTimer)
+      window.clearInterval(stillTimer)
+      for (const button of roleButtons)
+        for (const type of ROLE_EVENTS) button.removeEventListener(type, onRole)
+      stopLoop()
       if (introTimer) window.clearTimeout(introTimer)
       ro.disconnect()
       io.disconnect()
@@ -1227,23 +1500,40 @@ export default function OwoGrid({ mode = 'hero' }: { mode?: OwoGridMode }) {
   }, [mode])
 
   return (
-    <div
-      ref={wrapRef}
-      className={
-        mode === 'stage'
-          ? 'owo-grid owo-grid-stage pointer-events-none absolute inset-0 z-0 overflow-hidden'
-          : 'owo-grid pointer-events-none absolute inset-0 z-0 overflow-hidden'
-      }
-      aria-hidden="true"
-    >
-      <canvas
-        ref={sharpRef}
-        className="owo-grid-sharp absolute inset-0 size-full"
-      />
-      <canvas
-        ref={bloomRef}
-        className="owo-grid-bloom absolute inset-0 size-full"
-      />
-    </div>
+    <>
+      <div
+        ref={wrapRef}
+        className="owo-grid pointer-events-none absolute inset-0 z-0 overflow-hidden"
+        aria-hidden="true"
+      >
+        <canvas
+          ref={sharpRef}
+          className="owo-grid-sharp absolute inset-0 size-full"
+        />
+        <canvas
+          ref={bloomRef}
+          className="owo-grid-bloom absolute inset-0 size-full"
+        />
+      </div>
+      {mode === 'hero' && (
+        <div className="sr-only">
+          <p>{tagline}</p>
+          {[activities?.other, activities?.music].map(
+            (activity) =>
+              activity && (
+                <p key={activity.music ? 'music' : 'other'}>
+                  {[
+                    activity.headline.toLowerCase(),
+                    activity.title,
+                    activity.detail,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </p>
+              ),
+          )}
+        </div>
+      )}
+    </>
   )
 }

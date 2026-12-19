@@ -53,6 +53,33 @@ export const TAGLINES: string[] = [
   '(˶˃ ᵕ ˂˶) .ᐟ.ᐟ',
 ]
 
+export const ROLES: {
+  label: string
+  items: { name: string; icon: string }[]
+}[] = [
+  {
+    label: 'video editor',
+    items: [
+      { name: 'Premiere Pro', icon: 'premiere-pro' },
+      { name: 'After Effects', icon: 'after-effects' },
+      { name: 'Audition', icon: 'audition' },
+      { name: 'DaVinci Resolve', icon: 'davinci-resolve' },
+    ],
+  },
+  {
+    label: 'developer',
+    items: [
+      { name: 'HTML', icon: 'html' },
+      { name: 'CSS', icon: 'css' },
+      { name: 'JavaScript', icon: 'javascript' },
+      { name: 'TypeScript', icon: 'typescript' },
+      { name: 'Python', icon: 'python' },
+      { name: 'Go', icon: 'go' },
+      { name: 'some Rust', icon: 'rust' },
+    ],
+  },
+]
+
 // Social Links
 export const SOCIALS: Socials[] = [
   {

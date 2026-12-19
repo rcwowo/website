@@ -1,0 +1,110 @@
+---
+import { ROLES } from '@/consts'
+import { NOTCH, notchFill, notchPath } from '@/lib/notch'
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  label: string
+}
+
+const { label } = Astro.props
+
+const SIDE = 128
+const STEP = 12
+const sides = [-SIDE, SIDE]
+---
+
+<div
+  class="absolute inset-x-0 bottom-0 z-10 h-px bg-hero-edge"
+  aria-hidden="true"
+></div>
+<div
+  data-notch
+  class="pointer-events-none absolute bottom-0 left-1/2 z-10 w-[17rem] -translate-x-1/2 sm:w-[22.5rem]"
+  style={`aspect-ratio: ${NOTCH.width} / ${NOTCH.height}`}
+>
+  <svg
+    viewBox={`0 0 ${NOTCH.width} ${NOTCH.height}`}
+    class="absolute inset-0 size-full overflow-visible"
+    aria-hidden="true"
+  >
+    <path d={notchFill(notchPath(1))} class="fill-background"></path>
+    <path
+      d={notchPath(1)}
+      class="fill-none stroke-hero-edge"
+      vector-effect="non-scaling-stroke"
+    ></path>
+  </svg>
+  <div
+    data-notch-content
+    class="drum-window absolute inset-x-[7.5%] top-0.5 bottom-0"
+  >
+    <div data-drum class="drum">
+      <h1
+        data-view="name"
+        data-angle="0"
+        class="drum-item pt-1.5 font-display text-4xl leading-none font-extrabold tracking-tight sm:text-5xl"
+      >
+        {label}
+      </h1>
+      {ROLES.map(({ items }, i) => (
+        <div
+          data-view={`role-${i}`}
+          data-angle={sides[i]}
+          class="contents"
+          aria-hidden="true"
+        >
+          {items.map(({ icon }, n) => (
+            <div
+              class="drum-item"
+              style={`--angle: ${sides[i] + (n - (items.length - 1) / 2) * STEP}deg`}
+            >
+              <Icon name={icon} class="size-[1.375rem] sm:size-7" />
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  </div>
+</div>
+
+<style>
+  .drum-window {
+    --radius: 8.9rem;
+    overflow: hidden;
+    perspective: 48rem;
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 9%,
+      black 91%,
+      transparent
+    );
+
+    @media (width >= 40rem) {
+      --radius: 12rem;
+    }
+  }
+
+  .drum {
+    position: absolute;
+    inset: 0;
+    transform-style: preserve-3d;
+    transform: translateZ(calc(var(--radius) * -1)) rotateY(var(--turn, 0deg));
+    transition: transform 0.9s cubic-bezier(0.34, 1.12, 0.4, 1);
+
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  }
+
+  .drum-item {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    backface-visibility: hidden;
+    transform: rotateY(var(--angle, 0deg)) translateZ(var(--radius));
+  }
+</style>

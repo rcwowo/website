@@ -3,7 +3,6 @@ import Link from '@/components/Link.astro'
 import { SOCIALS, type Socials } from '@/consts'
 import { cn } from '@/lib/utils'
 import { Icon } from 'astro-icon/components'
-import { buttonVariants } from './ui/button'
 
 interface Props {
   links?: Socials[]
@@ -17,7 +16,7 @@ if (!Astro.props.links) {
 const { links, className } = Astro.props
 ---
 
-<ul class={cn(`flex flex-wrap gap-2`, className)} role="list">
+<ul class={cn(`flex flex-wrap`, className)} role="list">
   {links.map((link) => {
     return (
       <li>
@@ -25,10 +24,7 @@ const { links, className } = Astro.props
           href={link.URL}
           aria-label={link.TITLE}
           title={link.TITLE}
-          class={cn(
-            buttonVariants({ variant: 'outline' }),
-            'group inline-flex h-11 w-11 p-3 items-center justify-center rounded-lg border-border/50 text-muted-foreground transition-all duration-200 hover:text-accent hover:border-accent/30 hover:bg-accent/5',
-          )}
+          class="inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-200 hover:text-accent focus-visible:text-accent"
           external
         >
           <Icon name={link.ICON} size={20} />
