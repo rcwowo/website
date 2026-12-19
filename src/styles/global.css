@@ -254,3 +254,103 @@
   mask-image: none;
   -webkit-mask-image: none;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .project-card[data-morph],
+  .project-dialog[open] .project-panel,
+  .project-page {
+    view-transition-name: project-panel;
+
+    .project-icon {
+      view-transition-name: project-icon;
+    }
+
+    .project-title {
+      view-transition-name: project-title;
+    }
+  }
+
+  html[data-project-scrolled] :is(.project-icon, .project-title) {
+    view-transition-name: none !important;
+  }
+
+  html[data-project-morph='page']
+    :is(.project-dialog[open], .project-page)
+    .project-actions {
+    view-transition-name: project-actions;
+  }
+
+  html[data-project-morph='page']
+    :is(.project-dialog[open], .project-page)
+    .project-label {
+    view-transition-name: project-label;
+  }
+
+  html[data-project-cropped] .project-page {
+    flex: none;
+    height: calc(100dvh - 4rem);
+    overflow: clip;
+  }
+
+  html[data-project-morph] {
+    --morph-duration: 420ms;
+    --morph-ease: cubic-bezier(0.32, 0.72, 0, 1);
+
+    &[data-project-morph='close'] {
+      --morph-duration: 360ms;
+    }
+
+    &[data-project-morph='page'],
+    &[data-project-morph='back'] {
+      --morph-duration: 560ms;
+    }
+
+    &::view-transition-group(*),
+    &::view-transition-old(*),
+    &::view-transition-new(*) {
+      animation-duration: var(--morph-duration);
+      animation-timing-function: var(--morph-ease);
+    }
+
+    &::view-transition-group(project-panel) {
+      z-index: 1;
+      overflow: clip;
+      border-radius: 0.75rem;
+      background: hsl(var(--secondary));
+    }
+
+    &::view-transition-group(project-icon),
+    &::view-transition-group(project-title),
+    &::view-transition-group(project-label),
+    &::view-transition-group(project-actions) {
+      z-index: 2;
+    }
+
+    &::view-transition-old(project-panel),
+    &::view-transition-new(project-panel) {
+      width: 100%;
+      height: 100%;
+      object-fit: none;
+      object-position: var(--morph-align, left) top;
+      overflow: clip;
+      animation-timing-function: ease-out;
+    }
+
+    &::view-transition-old(project-panel) {
+      object-position: var(--morph-align, left)
+        calc(var(--morph-clip, 0px) * -1);
+      animation-duration: calc(var(--morph-duration) * 0.35);
+    }
+
+    &::view-transition-new(project-panel) {
+      animation-delay: calc(var(--morph-duration) * 0.2);
+      animation-duration: calc(var(--morph-duration) * 0.6);
+    }
+
+    &[data-project-morph='page']::view-transition-old(project-panel),
+    &[data-project-morph='page']::view-transition-new(project-panel),
+    &[data-project-morph='back']::view-transition-old(project-panel) {
+      --morph-align: center;
+    }
+  }
+}

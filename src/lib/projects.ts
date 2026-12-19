@@ -54,3 +54,19 @@ export function getSubpagesForProject(
     return a.data.title.localeCompare(b.data.title)
   })
 }
+
+export function getProjectIntro(entry: ProjectEntry): string | undefined {
+  const paragraph = (entry.body ?? '')
+    .split(/\r?\n\s*\r?\n/)
+    .map((block) => block.trim())
+    .find(
+      (block) =>
+        block && !/^(#|!\[|import\s|export\s|<|```|[-*>]\s)/.test(block),
+    )
+
+  return paragraph
+    ?.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|`)(.+?)\1/g, '$2')
+    .replace(/(^|\W)[*_]([^*_]+)[*_](?=\W|$)/g, '$1$2')
+    .replace(/\s+/g, ' ')
+}

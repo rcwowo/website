@@ -1,0 +1,36 @@
+---
+import { Icon } from 'astro-icon/components'
+
+interface Props {
+  name: string
+  url?: string
+  repo?: string
+}
+
+const { name, url, repo } = Astro.props
+
+const links = [
+  { href: url, label: 'Visit project', icon: 'lucide:eye' },
+  { href: repo, label: 'Source code', icon: 'lucide:code-2' },
+].filter((link) => link.href)
+---
+
+<div class="project-actions flex w-fit flex-wrap items-center gap-2">
+  {links.map((link, i) => (
+    <a
+      href={link.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={`${link.label}: ${name}`}
+      class:list={[
+        'inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium transition-colors duration-200 active:translate-y-px',
+        i === 0
+          ? 'bg-primary text-primary-foreground hover:bg-foreground'
+          : 'text-foreground/80 hover:bg-foreground/10 hover:text-foreground',
+      ]}
+    >
+      <Icon name={link.icon} size={15} />
+      {link.label}
+    </a>
+  ))}
+</div>

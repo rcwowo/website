@@ -10,6 +10,7 @@ const projects = defineCollection({
         name: z.string().optional(),
         description: z.string().optional(),
         icon: image().optional(),
+        preview: image().optional(),
         url: z.string().optional(),
         repo: z.string().optional(),
         status: z.enum(['active', 'wip', 'archived']).optional(),

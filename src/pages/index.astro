@@ -1,6 +1,6 @@
 ---
 import Link from '@/components/Link.astro'
-import ProjectList from '@/components/ProjectList.astro'
+import ProjectGrid from '@/components/ProjectGrid.astro'
 import OwoGrid from '@/components/widgets/OwoGrid'
 import RecentPosts from '@/components/widgets/RecentPosts'
 import Section from '@/components/Section.astro'
@@ -46,7 +46,7 @@ import Layout from '@/layouts/Layout.astro'
     <h2 class="projects-heading font-display text-2xl font-bold tracking-tight">
       Projects
     </h2>
-    <ProjectList />
+    <ProjectGrid />
   </Section>
 
   <!-- Recent posts -->
@@ -157,6 +157,17 @@ import Layout from '@/layouts/Layout.astro'
   }
   .post-row {
     animation: fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  :global(html[data-still])
+    :is(
+      .hero-title,
+      .hero-roles,
+      .hero-socials,
+      .projects-heading,
+      .writing-heading
+    ) {
+    animation: none;
   }
 
   @keyframes fade-up {
